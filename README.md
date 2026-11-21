@@ -1,17 +1,16 @@
 <h1 align="center">Archana Suresh Patil</h1>
 
 <p align="center">
-  <b>Developer Infrastructure&nbsp;·&nbsp;CI, Test &amp; Release Systems for GPU and Inference Workloads</b>
+  <b>Machine Learning Engineer&nbsp;·&nbsp;LLM Training &amp; Inference Infrastructure</b>
 </p>
 
 <p align="center">
-  I build the systems that let other engineers ship performance-critical GPU code with confidence:<br/>
-  release-blocking correctness gates, test harnesses that keep GPU kernels verifiable on CPU-only CI,<br/>
-  and the observability layer underneath LLM serving.
+  I make LLM training and inference cheaper and more reliable: I measure why large runs fail, hang and spike,<br/>
+  fix it in the kernels, compilers and libraries underneath, and report how sure each answer is.
 </p>
 
 <p align="center">
-  <a href="https://linkedin.com/in/archanasureshpatil"><img src="https://img.shields.io/badge/LinkedIn-archanasureshpatil-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+  <a href="https://www.linkedin.com/in/archana-suresh-patil-792213245/"><img src="https://img.shields.io/badge/LinkedIn-Archana%20Suresh%20Patil-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
   <a href="mailto:apatil@sandiego.edu"><img src="https://img.shields.io/badge/Email-apatil%40sandiego.edu-D14836?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
   <img src="https://img.shields.io/badge/Location-Sunnyvale,%20CA-555555?style=flat-square&logo=googlemaps&logoColor=white" alt="Sunnyvale, CA">
   <img src="https://img.shields.io/badge/NVIDIA%20Certified-AI%20Infrastructure%20%26%20Operations-76B900?style=flat-square&logo=nvidia&logoColor=white" alt="NVIDIA Certified">
@@ -21,41 +20,54 @@
 
 ## Open source
 
-Contributing to **[vLLM](https://github.com/vllm-project/vllm)** — the inference engine behind a large share of production LLM serving.
+Nine pull requests open upstream, all under review as of November 2026. Every code fix ships with new tests.
 
-| Pull request | What it does | Status |
+| Project | Pull request | What it does |
 | :--- | :--- | :--- |
-| **[#49366](https://github.com/vllm-project/vllm/pull/49366)**<br/>`[Bugfix]` | Aria produces garbage output at `tensor_parallel_size > 1`. Root-caused a **double all-reduce** of shared-expert output: the `MoERunner` contract requires unreduced per-rank partial sums, but Aria built its MLP without `reduce_results=False`. Audited all nine other in-tree MoE models to establish the invariant and confirm Aria was the sole outlier. **Fix is 3 lines.** | Open, under review |
-| **[#48999](https://github.com/vllm-project/vllm/pull/48999)**<br/>`[Model]` | Adds **MiniCPM-SALA** — a 9.5B, 32-layer hybrid model (24 gated-linear "Lightning" attention layers + 8 GQA that switch to InfLLM-V2 block-sparse at long context). +1,630 lines, 34 CPU-only tests, greedy-token output **identical to the HuggingFace reference** on A100, TP=1/2/4 engine parity. | Open, under review |
+| **Triton** | [#11117](https://github.com/triton-lang/triton/pull/11117) | A chained fp32 division feeding a reduction emitted **4,128 `div.full.f32` instead of about 64**, because layout resolution picked a fully replicated layout. The fix breaks ties toward the least-replicated layout; MLIR lit test included. Root-cause write-up: [triton-10987-layout-fix](https://github.com/ArchanaChetan07/triton-10987-layout-fix) |
+| **DeepSpeed** | [#9124](https://github.com/deepspeedai/DeepSpeed/pull/9124) | Fixes `HybridEngineRollout` KV caches under autocast when keys and values differ in dtype |
+| | [#9122](https://github.com/deepspeedai/DeepSpeed/pull/9122) | Warns when `save_checkpoint` writes into a tag that already has files |
+| | [#9123](https://github.com/deepspeedai/DeepSpeed/pull/9123) | Avoids port collisions in three CPU unit tests under parallel CI |
+| **Liger-Kernel** | [#1657](https://github.com/linkedin/Liger-Kernel/pull/1657) | `cross_entropy=True` rebound `torch.nn.functional.cross_entropy` process-wide and broke unrelated 3-D and soft-target calls ([#1639](https://github.com/linkedin/Liger-Kernel/issues/1639), confirmed on B300 by another user). Scopes the patch to transformers' `loss_utils` and falls back to PyTorch for unsupported calls |
+| **TransformerEngine** | [#3901](https://github.com/NVIDIA/TransformerEngine/pull/3901) | Drops the gradient of zero-probability rows in the `moe_permute_with_probs` backward pass |
+| | [#3900](https://github.com/NVIDIA/TransformerEngine/pull/3900) | Docs: fixes the CUDA include-directory environment variable name in the install guide |
+| **FlashInfer** | [#9748](https://github.com/flashinfer-ai/flashinfer/pull/9748) | Opt-in check that `checkpoint_cu_starts` is given in checkpoint units for GDN prefill |
+| **torchao** | [#5142](https://github.com/pytorch/ao/pull/5142) | Docs: fixes the remaining documentation build warnings |
 
-Validation logs, compatibility matrix, and one-command reproduction scripts: **[vLLM-HybridAttn](https://github.com/ArchanaChetan07/vLLM-HybridAttn)**
+**vLLM:** diagnosed the Aria garbage-output bug at tensor-parallel size > 1 ([#49122](https://github.com/vllm-project/vllm/issues/49122)) as a double all-reduce of shared-expert output and verified a fix on CPU. Upstream resolved it by moving Aria to the Transformers backend ([#59767](https://github.com/vllm-project/vllm/pull/59767)), so my PR [#49366](https://github.com/vllm-project/vllm/pull/49366) was closed. My MiniCPM-SALA model port ([#48999](https://github.com/vllm-project/vllm/pull/48999)) was also closed; the validation work is in [vLLM-HybridAttn](https://github.com/ArchanaChetan07/vLLM-HybridAttn).
 
 ---
 
-## How I think about testing GPU code
+## LLM training reliability
 
-Custom kernels are hard to test because the hardware is scarce and CI runners don't have it. My pattern across every kernel project:
-
-**Write a NumPy reference implementation first, make it the correctness oracle, then gate the kernel against it bit-exactly — and dispatch CPU/GPU so the suite runs everywhere.**
-
-The result is that contributors without a GPU can still verify correctness, and GPU scheduling stops being a source of flaky CI failures.
-
-| Project | The gate | Measured |
+| Project | Question | Result |
 | :--- | :--- | :--- |
-| **[INT4 KV-Cache Quantization + Fused Flash-Attention](https://github.com/ArchanaChetan07/INT4-KV-Cache-Quantization-with-Fused-Flash-Attention-CUDA-Kernels-for-LLM-Serving)**<br/><sub>CUDA · Triton · PyTorch</sub> | 48 tests run with **no GPU**, 50 on hardware; Triton port validated in CI on CPU runners via interpreter mode | 0.000% quantizer bin disagreement · attention MAE 3.1e-8 · 3.98× KV compression · 3.9× kernel speedup |
-| **[CUDA Speculative Decoding Optimizer](https://github.com/ArchanaChetan07/CUDA-Accelerated-Speculative-Decoding-Optimizer-for-LLM-Inference-PyTorch-vLLM-)**<br/><sub>CUDA · PyTorch</sub> | Six kernels each gated by **bit-exact equality vs NumPy**, including tie-breaking behavior | 31/31 on GPU · 29 on CPU-only runners |
-| **[GPU Memory-Aware Request Scheduler](https://github.com/ArchanaChetan07/GPU-Memory-Aware-Request-Scheduler-with-KV-Cache-Offloading-for-Multi-Tenant-LLM-Serving)**<br/><sub>CUDA · SLA scheduling</sub> | **Bit-exact** gather → D2H → H2D → scatter round-trip gate | Swap-out 0.62 ms / swap-in 0.50 ms per 4 MB · admit rate 31.3% → 100% |
-| **[PagedKV-Fusion](https://github.com/ArchanaChetan07/PagedKV-Fusion-Custom-CUDA-Kernels-for-KV-Cache-Eviction-Quantized-Paged-Attention)**<br/><sub>CUDA · INT8 paged attention</sub> | Reference-validated eviction scoring + quantized decode attention | Eviction 1.71 ms → 0.56 ms at 16K blocks (~3×) · ~50% KV memory |
+| **[LLM Training Reliability](https://github.com/ArchanaChetan07/LLM-Training-Reliability-Failure-Analysis-Checkpoint-Optimization)**<br/><sub>survival analysis · PyTorch DDP</sub> | How often do large training runs fail, and how often should they checkpoint? | OPT-175B logbook: 50 unplanned interruptions in 56 days on 992 GPUs. Per-job hazards are Weibull with shape about 0.5–0.6, so a per-GPU-hour MTBF is the wrong planning unit. A tuned Daly schedule beats OPT's 80-minute schedule by 0.97 points of goodput at a 10 s checkpoint cost and 2.9 points at 10 min, with bootstrap CIs |
+| **[spikewatch](https://github.com/ArchanaChetan07/LLM-Training-Loss-Spike-Detection)**<br/><sub>e-processes · conformal p-values</sub> | Can a loss-spike alarm guarantee its false-alarm rate? | On 1.7M steps of AI2 OLMo telemetry: 54 of 71 held-out spikes caught at a 4.7% pooled false-alarm rate, where the common 7σ rule hits 74–97%. The pre-registered target was **not met** (one series at 5.6%, 13% flagged before onset), and the repo says so |
+| **[Scaling laws with honest uncertainty](https://github.com/ArchanaChetan07/LLM-Scaling-Laws-Compute-Optimal-Uncertainty)**<br/><sub>bootstrap · multiverse analysis</sub> | How many tokens per parameter is compute-optimal, and how sure can we be? | 23 for Pythia (95% CI 6–94), 21 for Chinchilla (15–28). The usual i.i.d. checkpoint bootstrap covers the true value only 64% of the time; resampling whole model sizes covers it 94% |
+
+---
+
+## Kernels and inference systems
+
+The pattern across these: write a NumPy or float64 reference first, make it the correctness oracle, gate the kernel against it, and keep the suite runnable on CPU-only CI.
+
+| Project | Result |
+| :--- | :--- |
+| **[INT4 KV-cache quantization in CUDA, Triton and Pallas](https://github.com/ArchanaChetan07/int4-kv-cache-quantization-cuda-triton-pallas)**<br/><sub>CUDA · Triton · JAX/Pallas · H100</sub> | Llama-2-7B keys compressed 3.56× for +0.29% perplexity, inside a quality gate set before measuring; 0.40 ms decode attention on H100; 154 tests. Found that compiled Pallas kernels race on GPU, so that path is refused by design |
+| **[Certified sparse attention](https://github.com/ArchanaChetan07/sparse-attention)**<br/><sub>PyTorch · Transformers · 2× H100</sub> | Detects, without labels, when sparse KV-cache compression silently degrades output (AUC 0.71–0.75 at 7B on Qwen2.5 and Mistral) and turns it into an anytime-valid bound. Hypotheses pre-registered with kill criteria; 88 tests |
+| **[losscolumn](https://github.com/ArchanaChetan07/ProofBench-Automated-Performance-Benchmarking-Validation-Framework)**<br/><sub>Triton · CUDA · NCCL · Blackwell</sub> | A benchmarking standard where every result first prints where the method *loses*. Block-sparse FlashAttention kernel, NCCL/gloo collective harness at world sizes 2–8. Found a factor-of-world-size error in an all_gather bandwidth formula; 770 tests |
+| **[PagedKV-Fusion](https://github.com/ArchanaChetan07/pagedkv-fusion)**<br/><sub>CUDA · INT8 paged attention</sub> | KV-cache eviction 1.71 ms → 0.56 ms at 16K blocks (~3×); INT8 paged decode attention at ~50% of FP16 KV memory |
+| **[GPU stall attribution](https://github.com/ArchanaChetan07/pytorch-gpu-stall-attribution)**<br/><sub>Kineto · CUPTI · fault injection</sub> | Names which of nine causes left a training GPU idle, scored against injected faults as a confusion matrix (0.99 accuracy on synthetic traces; the hardware sweep has not been run yet). 230 tests |
 
 ---
 
 ## Developer productivity & reliability
 
-- **[Real-Time Feature Store](https://github.com/ArchanaChetan07/Real-Time-Feature-Store-for-ML-Serving)** — a production-readiness audit that surfaced **five real concurrency bugs**, each reproduced with measurements and each given a permanent regression test. Parquet read-modify-write lost 174/200 records under 8 concurrent writers; every worker replica consumed every partition; online store applied last-write-wins by arrival order instead of `event_time`.
-- **[AI Inference Observability Platform](https://github.com/ArchanaChetan07/ai-inference-observability-platform)** — FastAPI proxy exposing per-request **TTFT / TBT / E2E** for vLLM without forking the engine. P99 finalize overhead 46.1 µs → 20.1 µs (56%), SSE fast path 670 → 2,030 ops/sec. Publishes the proxy's *own* overhead cost alongside the wins.
-- **[Agentic Verification Triage System](https://github.com/ArchanaChetan07/Agentic-Verification-Triage-System)** — automated regression-failure triage: parses logs into failure signatures, clusters related failures, drafts prioritized bugs, runs a critic pass to suppress false positives. Includes tests asserting that generated drafts are labeled non-LLM and that unavailable seeds stay `null` rather than being fabricated.
-- **[KubeInfer](https://github.com/ArchanaChetan07/KubeInfer)** — production Helm chart for multi-replica vLLM on Kubernetes: session-affinity routing for KV reuse, **queue-depth autoscaling on `vllm:num_requests_waiting`** rather than CPU, NetworkPolicy, RBAC, 12 Prometheus alert rules, runbooks.
-- **[LLM-HDL-Bench](https://github.com/ArchanaChetan07/-LLM-HDL-Bench-Verilog-RTL-Validation-Framework)** — 46-module SystemVerilog benchmark requiring agreement from **two independent tools** (Yosys + Icarus) before a result counts. Reports 46/46 post-fix *and* 45/46 with the human fix reverted.
+- **[Real-Time Feature Store](https://github.com/ArchanaChetan07/Real-Time-Feature-Store-for-ML-Serving)** — a production-readiness audit that surfaced **five real concurrency bugs**, each reproduced and given a regression test. Parquet read-modify-write lost 174/200 records under 8 concurrent writers; the online store applied last-write-wins by arrival order instead of `event_time`.
+- **[Agentic Verification Triage System](https://github.com/ArchanaChetan07/Agentic-Verification-Triage-System)** — regression-failure triage: parses logs into failure signatures, clusters related failures, drafts prioritized bugs, and runs a critic pass to suppress false positives.
+- **[KubeInfer](https://github.com/ArchanaChetan07/KubeInfer)** — Helm chart for multi-replica vLLM on Kubernetes: session-affinity routing for KV reuse, **queue-depth autoscaling on `vllm:num_requests_waiting`** rather than CPU, NetworkPolicy, RBAC, 12 Prometheus alert rules.
+- **[LLM-HDL-Bench](https://github.com/ArchanaChetan07/llm-hdl-bench)** — 46-module SystemVerilog benchmark that requires agreement from **two independent tools** (Yosys + Icarus) before a result counts. Reports 46/46 after one human edge-case fix *and* 45/46 with that fix reverted.
 
 ---
 
@@ -63,21 +75,22 @@ The result is that contributors without a GPU can still verify correctness, and 
 
 Because "seems better" and "is better" are different claims.
 
-- **[A/B Test Guardrail Metrics](https://github.com/ArchanaChetan07/ab-test-guardrail-metrics)** — SRM gating, pre-registered metrics, Holm correction validated against the statsmodels reference. Applied to three real public experiments producing three different failure modes: a correctly-blocked regression, an honest "inconclusive," and a data-quality bug SRM alone could not detect.
-- **[Toxic Content Prevalence & Intervention Impact](https://github.com/ArchanaChetan07/Toxic-Content-Prevalence-and-Intervention-Impact-Measurement-Platform)** — weighted difference-in-differences on **45.6M real Reddit comments**. Reports the label-noise sensitivity that *exceeds* the point estimate, rather than burying it.
-- **[Causal Inference Toolkit](https://github.com/ArchanaChetan07/Causal-Inference-Toolkit-for-Product-Metrics)** — DiD, Synthetic Control, and BSTS behind one API with ground-truth validation and placebo tests. Surfaces **69% cross-method disagreement** instead of averaging incompatible answers.
+- **[Quasi-Experimental Causal Platform](https://github.com/ArchanaChetan07/quasi-experimental-causal-platform)** — staggered rollouts: naive TWFE difference-in-differences shows +15.6% GMV but fails the parallel-trends test; cohort-robust estimates with not-yet-treated controls give about +7.2%.
+- **[A/B Test Guardrail Metrics](https://github.com/ArchanaChetan07/ab-test-guardrail-metrics)** — SRM gating, pre-registered metrics, Holm correction validated against the statsmodels reference, applied to three public experiments.
+- **[Toxic Content Prevalence & Intervention Impact](https://github.com/ArchanaChetan07/Toxic-Content-Prevalence-and-Intervention-Impact-Measurement-Platform)** — weighted difference-in-differences on **45.6M Reddit comments**. Reports the label-noise sensitivity that *exceeds* the point estimate rather than burying it.
+- **[Causal Inference Toolkit](https://github.com/ArchanaChetan07/Causal-Inference-Toolkit-for-Product-Metrics)** — DiD, Synthetic Control and BSTS behind one API with ground-truth validation and placebo tests. Surfaces **69% cross-method disagreement** instead of averaging incompatible answers.
 
 ---
 
 ## A note on the numbers
 
-Every metric on this profile is reproducible from a committed artifact in the repository it belongs to. Where something is unmeasured, the repo says so — several READMEs explicitly retract earlier claims that turned out to be simulated or leakage-inflated, and label pending work as pending rather than done.
+Every metric on this page comes from a committed artifact in the public repository it links to. Where something is unmeasured or missed its target, the repo says so, and pending work is labeled as pending rather than done.
 
 ---
 
 ## Currently
 
-**AI Engineer, Developer Tooling & Semiconductor Automation** at **SwanTech AI** 
+**AI Engineer, Developer Tooling & Semiconductor Automation** at **SwanTech AI**  
 **M.S. Applied Data Science**, University of San Diego · GPA 3.9
 
 ---
@@ -89,24 +102,23 @@ Every metric on this profile is reproducible from a committed artifact in the re
 ![CUDA](https://img.shields.io/badge/-CUDA-76B900?style=flat-square&logo=nvidia&logoColor=white)
 ![Triton](https://img.shields.io/badge/-Triton-4B32C3?style=flat-square)
 ![PyTorch](https://img.shields.io/badge/-PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)
+![JAX](https://img.shields.io/badge/-JAX%2FPallas-A8B9CC?style=flat-square)
+![DeepSpeed](https://img.shields.io/badge/-DeepSpeed-0078D4?style=flat-square)
 ![vLLM](https://img.shields.io/badge/-vLLM-111111?style=flat-square)
 ![pytest](https://img.shields.io/badge/-pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/-GitHub%20Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)
 ![Docker](https://img.shields.io/badge/-Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
 ![Kubernetes](https://img.shields.io/badge/-Kubernetes-326CE5?style=flat-square&logo=kubernetes&logoColor=white)
-![Helm](https://img.shields.io/badge/-Helm-0F1689?style=flat-square&logo=helm&logoColor=white)
 ![Prometheus](https://img.shields.io/badge/-Prometheus-E6522C?style=flat-square&logo=prometheus&logoColor=white)
 ![Grafana](https://img.shields.io/badge/-Grafana-F46800?style=flat-square&logo=grafana&logoColor=white)
-![OpenTelemetry](https://img.shields.io/badge/-OpenTelemetry-000000?style=flat-square&logo=opentelemetry&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
-![Terraform](https://img.shields.io/badge/-Terraform-7B42BC?style=flat-square&logo=terraform&logoColor=white)
 ![AWS](https://img.shields.io/badge/-AWS-232F3E?style=flat-square&logo=amazonaws&logoColor=white)
 ![Verilog](https://img.shields.io/badge/-Verilog%2FSystemVerilog-B2B7F8?style=flat-square)
 
 ---
 
 <p align="center">
-  <sub>Open to developer-infrastructure and inference-systems roles ·
+  <sub>Open to Machine Learning Engineer, ML Infrastructure and Applied Scientist roles ·
   <a href="mailto:apatil@sandiego.edu">apatil@sandiego.edu</a> ·
-  <a href="https://linkedin.com/in/archanasureshpatil">LinkedIn</a></sub>
+  <a href="https://www.linkedin.com/in/archana-suresh-patil-792213245/">LinkedIn</a></sub>
 </p>
