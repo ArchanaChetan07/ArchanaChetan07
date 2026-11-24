@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <b>Merged upstream:</b> DeepSpeed <a href="https://github.com/deepspeedai/DeepSpeed/pull/9124">#9124</a>&nbsp;·&nbsp;<b>Under review:</b> Triton, DeepSpeed, TransformerEngine, Liger-Kernel, FlashInfer, torchao
+</p>
+
+<p align="center">
   <a href="https://www.linkedin.com/in/archana-suresh-patil-792213245/"><img src="https://img.shields.io/badge/LinkedIn-Archana%20Suresh%20Patil-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
   <a href="mailto:apatil@sandiego.edu"><img src="https://img.shields.io/badge/Email-apatil%40sandiego.edu-D14836?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
   <img src="https://img.shields.io/badge/Location-Sunnyvale,%20CA-555555?style=flat-square&logo=googlemaps&logoColor=white" alt="Sunnyvale, CA">
@@ -20,19 +24,30 @@
 
 ## Open source
 
-Nine pull requests open upstream, all under review as of November 2026. Every code fix ships with new tests.
+### Merged
+
+| Project | Pull request | What it fixed |
+| :--- | :--- | :--- |
+| **DeepSpeed** | [#9124](https://github.com/deepspeedai/DeepSpeed/pull/9124)<br/><sub>merged 23 Nov 2026</sub> | `HybridEngineRollout` crashed when generating under `torch.autocast` ([#9102](https://github.com/deepspeedai/DeepSpeed/issues/9102)). I traced the real cause: rotary embeddings promote keys back to fp32 while values stay bf16, so the KV caches rejected the write. The fix casts incoming keys and values to the cache dtype (a no-op when they already match, so graph capture is unchanged) and prefills full-attention models into a DeepSpeed cache that is sized for tensor-parallel KV heads. Fixes Llama, Qwen2/Qwen3, Mixtral, Phi-3 and GPT-NeoX; 30 rollout scenarios without autocast produce identical tokens to master. New unit tests included |
+
+**Accepted:** TransformerEngine maintainers took my docs fix [#3900](https://github.com/NVIDIA/TransformerEngine/pull/3900) (the CUDA include-directory environment variable name in the install guide) into their batch of community fixes, [#3935](https://github.com/NVIDIA/TransformerEngine/pull/3935), with my authorship kept. That batch has not merged yet.
+
+### Under review
+
+Eight more pull requests are open as of November 2026. Every code fix ships with new tests.
 
 | Project | Pull request | What it does |
 | :--- | :--- | :--- |
-| **Triton** | [#11117](https://github.com/triton-lang/triton/pull/11117) | A chained fp32 division feeding a reduction emitted **4,128 `div.full.f32` instead of about 64**, because layout resolution picked a fully replicated layout. The fix breaks ties toward the least-replicated layout; MLIR lit test included. Root-cause write-up: [triton-10987-layout-fix](https://github.com/ArchanaChetan07/triton-10987-layout-fix) |
-| **DeepSpeed** | [#9124](https://github.com/deepspeedai/DeepSpeed/pull/9124) | Fixes `HybridEngineRollout` KV caches under autocast when keys and values differ in dtype |
-| | [#9122](https://github.com/deepspeedai/DeepSpeed/pull/9122) | Warns when `save_checkpoint` writes into a tag that already has files |
+| **Triton** | [#12883](https://github.com/triton-lang/triton/pull/12883) | `tl.topk` and `tl.sort` changed the dtype of inputs narrower than 32 bits depending on `k`: `uint8` came back as `int32` and fp16/bf16 as fp32 ([#12861](https://github.com/triton-lang/triton/issues/12861)). Casts the result back. Measured on H100 and T1000: PTX identical to main in 36 of 36 configs when the result is stored, timing within 1.5% |
+| | [#12882](https://github.com/triton-lang/triton/pull/12882) | Docs: gives `tl.sort` a public docstring and documents how NaN and signed zeros behave in its sorting network ([#12860](https://github.com/triton-lang/triton/issues/12860)) |
+| **DeepSpeed** | [#9122](https://github.com/deepspeedai/DeepSpeed/pull/9122) | Warns when `save_checkpoint` writes into a tag that already has files |
 | | [#9123](https://github.com/deepspeedai/DeepSpeed/pull/9123) | Avoids port collisions in three CPU unit tests under parallel CI |
 | **Liger-Kernel** | [#1657](https://github.com/linkedin/Liger-Kernel/pull/1657) | `cross_entropy=True` rebound `torch.nn.functional.cross_entropy` process-wide and broke unrelated 3-D and soft-target calls ([#1639](https://github.com/linkedin/Liger-Kernel/issues/1639), confirmed on B300 by another user). Scopes the patch to transformers' `loss_utils` and falls back to PyTorch for unsupported calls |
 | **TransformerEngine** | [#3901](https://github.com/NVIDIA/TransformerEngine/pull/3901) | Drops the gradient of zero-probability rows in the `moe_permute_with_probs` backward pass |
-| | [#3900](https://github.com/NVIDIA/TransformerEngine/pull/3900) | Docs: fixes the CUDA include-directory environment variable name in the install guide |
 | **FlashInfer** | [#9748](https://github.com/flashinfer-ai/flashinfer/pull/9748) | Opt-in check that `checkpoint_cu_starts` is given in checkpoint units for GDN prefill |
 | **torchao** | [#5142](https://github.com/pytorch/ao/pull/5142) | Docs: fixes the remaining documentation build warnings |
+
+**Triton layout fix:** a chained fp32 division feeding a reduction emitted 4,128 `div.full.f32` instructions instead of about 64, because layout resolution picked a fully replicated layout. My fix ([#11117](https://github.com/triton-lang/triton/pull/11117), root-cause write-up in [triton-10987-layout-fix](https://github.com/ArchanaChetan07/triton-10987-layout-fix)) went stale with merge conflicts, and I closed it in November 2026 to stay within Triton's limit on open PRs from outside contributors.
 
 **vLLM:** diagnosed the Aria garbage-output bug at tensor-parallel size > 1 ([#49122](https://github.com/vllm-project/vllm/issues/49122)) as a double all-reduce of shared-expert output and verified a fix on CPU. Upstream resolved it by moving Aria to the Transformers backend ([#59767](https://github.com/vllm-project/vllm/pull/59767)), so my PR [#49366](https://github.com/vllm-project/vllm/pull/49366) was closed. My MiniCPM-SALA model port ([#48999](https://github.com/vllm-project/vllm/pull/48999)) was also closed; the validation work is in [vLLM-HybridAttn](https://github.com/ArchanaChetan07/vLLM-HybridAttn).
 
