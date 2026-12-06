@@ -11,6 +11,7 @@
 
 <p align="center">
   <b>Merged upstream:</b> DeepSpeed <a href="https://github.com/deepspeedai/DeepSpeed/pull/9124">#9124</a>, <a href="https://github.com/deepspeedai/DeepSpeed/pull/9123">#9123</a>&nbsp;·&nbsp;TransformerEngine <a href="https://github.com/NVIDIA/TransformerEngine/pull/3935">#3935</a><br/>
+  <b>Approved:</b> FlashInfer <a href="https://github.com/flashinfer-ai/flashinfer/pull/9748">#9748</a><br/>
   <b>Under review:</b> vLLM, Triton, Megatron-LM, TransformerEngine, DeepSpeed, Liger-Kernel, FlashInfer, PhysicsNeMo, Ray, torchao, NVRx
 </p>
 
@@ -35,23 +36,26 @@
 
 ### Under review
 
-Nineteen more pull requests are open as of 3 December 2026. Code fixes ship with tests.
+Twenty-two more pull requests are open as of 5 December 2026, one of them already approved by a maintainer. Code fixes ship with tests.
 
 | Project | Pull request | What it does |
 | :--- | :--- | :--- |
 | **vLLM** | [#70956](https://github.com/vllm-project/vllm/pull/70956) | Speculative decoding gave wrong tokens for Bailing V2.5 models (Ling-2.6-flash, Ring-2.5) on Model Runner V2: a hard-coded builder list had dropped Bailing, so verification rows were built as prefills. Passes the metadata, keeps short prompts on the prefill path, and lets each attention builder declare support so none can be dropped silently. The end-to-end test fails on main and passes with the fix, and full CUDA graphs stay on: 1.5–2.4× lower latency on an A100 than the fallback proposed elsewhere |
 | | [#70958](https://github.com/vllm-project/vllm/pull/70958) | With prefix caching on a Mamba or hybrid model and a draft model, a prefill that could not fit a whole Mamba block in one step hung the engine forever. Sizes the block-aligned split by the per-request budget. The end-to-end test times out at 900 s on main and passes in about 2 minutes with the fix (A100 and T1000) |
+| | [#72140](https://github.com/vllm-project/vllm/pull/72140) | CI: a CPU-only test that runs tiny random checkpoints at tensor-parallel size 2 and checks the output against TP=1, so TP sharding bugs are caught without a GPU |
 | **Triton** | [#12883](https://github.com/triton-lang/triton/pull/12883) | `tl.topk` and `tl.sort` changed the dtype of inputs narrower than 32 bits depending on `k`: `uint8` came back as `int32` and fp16/bf16 as fp32 ([#12861](https://github.com/triton-lang/triton/issues/12861)). Casts the result back. Measured on H100 and T1000: PTX identical to main in 36 of 36 configs when the result is stored, timing within 1.5% |
 | | [#12882](https://github.com/triton-lang/triton/pull/12882) | Docs: gives `tl.sort` a public docstring and documents how NaN and signed zeros behave in its sorting network ([#12860](https://github.com/triton-lang/triton/issues/12860)) |
 | **Megatron-LM** | [#9950](https://github.com/NVIDIA/Megatron-LM/pull/9950) | On the native `torch.optim` fallback, `DistributedOptimizer.load_state_dict()` gave every parameter the same step tensor, so after a checkpoint load the step advanced once per parameter per optimizer step and Adam's bias correction was silently wrong for the rest of the run. Clones the step per parameter |
 | **TransformerEngine** | [#3977](https://github.com/NVIDIA/TransformerEngine/pull/3977) | Grouped NVFP4 Hadamard-transform cast fusion computed member offsets in 32 bits; past 2^31 elements, rows were quantized with the wrong tensor's amax ([#3971](https://github.com/NVIDIA/TransformerEngine/issues/3971)). Computes the offsets in 64 bits |
+| | [#4035](https://github.com/NVIDIA/TransformerEngine/pull/4035) | Builds with clang as the CUDA 13 host compiler failed because `CUtensorMap` locals were aligned to 64 bytes instead of the 128 the type requires ([#2384](https://github.com/NVIDIA/TransformerEngine/issues/2384)). Aligns them to 128 |
+| | [#4032](https://github.com/NVIDIA/TransformerEngine/pull/4032) | The NVFP4 2D partial cast accepted an odd width or start offset, then wrote the wrong byte or nibble and could race on bytes shared across tiles ([#4003](https://github.com/NVIDIA/TransformerEngine/issues/4003)). Rejects them up front on the host |
 | **DeepSpeed** | [#9213](https://github.com/deepspeedai/DeepSpeed/pull/9213) | With transformers `main`, the kernels-hub decorator wraps `apply_rotary_pos_emb` in a module, so DeepSpeed's fused-RoPE installer stopped recognizing it and patched nothing; this broke the nightly torch-latest run ([#9209](https://github.com/deepspeedai/DeepSpeed/issues/9209)). Unwraps the decorated function before matching |
 | | [#9214](https://github.com/deepspeedai/DeepSpeed/pull/9214) | The ZeRO-2 CPU-offload grad-accumulation test never reached an accumulation boundary and only checked that a norm changed, so it passed on wrong gradients. Now compares each boundary against the exact window sum (part of [#8957](https://github.com/deepspeedai/DeepSpeed/issues/8957)) |
 | | [#9122](https://github.com/deepspeedai/DeepSpeed/pull/9122) | Warns when `save_checkpoint` writes into a tag that already has files |
 | **Liger-Kernel** | [#1657](https://github.com/linkedin/Liger-Kernel/pull/1657) | `cross_entropy=True` rebound `torch.nn.functional.cross_entropy` process-wide and broke unrelated 3-D and soft-target calls ([#1639](https://github.com/linkedin/Liger-Kernel/issues/1639), confirmed on B300 by another user). Scopes the patch to transformers' `loss_utils` and falls back to PyTorch for unsupported calls |
 | | [#1750](https://github.com/linkedin/Liger-Kernel/pull/1750) | Fused linear cross-entropy left `weight.grad` and `bias.grad` as `None` when the input was frozen (linear probing, frozen backbone) ([#1704](https://github.com/linkedin/Liger-Kernel/issues/1704)). Gates each gradient on its own tensor |
 | | [#1751](https://github.com/linkedin/Liger-Kernel/pull/1751) | PolyNorm crashed in backward with a `(1,)`-shaped bias ([#1709](https://github.com/linkedin/Liger-Kernel/issues/1709)). Returns the bias gradient in the bias's shape |
-| **FlashInfer** | [#9748](https://github.com/flashinfer-ai/flashinfer/pull/9748) | Opt-in check that `checkpoint_cu_starts` is given in checkpoint units for GDN prefill |
+| **FlashInfer** | [#9748](https://github.com/flashinfer-ai/flashinfer/pull/9748)<br/><sub>approved 4 Dec 2026</sub> | Opt-in check that `checkpoint_cu_starts` is given in checkpoint units for GDN prefill |
 | **PhysicsNeMo** | [#2353](https://github.com/NVIDIA/physicsnemo/pull/2353) | DiT built its detokenizer for `hidden_size` inputs, so any conditioning embedder with a different output size (`edm`, `zero`, ...) failed on the first forward pass ([#2330](https://github.com/NVIDIA/physicsnemo/issues/2330)) |
 | | [#2355](https://github.com/NVIDIA/physicsnemo/pull/2355) | Lets the Muon optimizer take parameters that stack several matrices, such as per-head latent queries `[H, M, D]`, by orthogonalizing each matrix in one batched Newton-Schulz call ([#2304](https://github.com/NVIDIA/physicsnemo/issues/2304)) |
 | **Ray** | [#68773](https://github.com/ray-project/ray/pull/68773) | After `ray.shutdown()` and a second `ray.init()` under a chaining signal handler, absl's failure handler was reinstalled and a crash signal looped between handlers forever ([#68711](https://github.com/ray-project/ray/issues/68711)) |
