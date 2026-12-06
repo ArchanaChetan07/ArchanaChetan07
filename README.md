@@ -10,9 +10,8 @@
 </p>
 
 <p align="center">
-  <b>Merged upstream:</b> DeepSpeed <a href="https://github.com/deepspeedai/DeepSpeed/pull/9124">#9124</a>, <a href="https://github.com/deepspeedai/DeepSpeed/pull/9123">#9123</a>&nbsp;·&nbsp;TransformerEngine <a href="https://github.com/NVIDIA/TransformerEngine/pull/3935">#3935</a><br/>
-  <b>Approved:</b> FlashInfer <a href="https://github.com/flashinfer-ai/flashinfer/pull/9748">#9748</a><br/>
-  <b>Under review:</b> vLLM, Triton, Megatron-LM, TransformerEngine, DeepSpeed, Liger-Kernel, FlashInfer, PhysicsNeMo, Ray, torchao, NVRx
+  <b>Merged &amp; approved upstream:</b> DeepSpeed <a href="https://github.com/deepspeedai/DeepSpeed/pull/9124">#9124</a>, <a href="https://github.com/deepspeedai/DeepSpeed/pull/9123">#9123</a>&nbsp;·&nbsp;TransformerEngine <a href="https://github.com/NVIDIA/TransformerEngine/pull/3935">#3935</a>&nbsp;·&nbsp;FlashInfer <a href="https://github.com/flashinfer-ai/flashinfer/pull/9748">#9748</a> (approved)<br/>
+  <b>Under review:</b> vLLM, Triton, Megatron-LM, TransformerEngine, DeepSpeed, Liger-Kernel, PhysicsNeMo, Ray, torchao, NVRx
 </p>
 
 <p align="center">
@@ -26,17 +25,18 @@
 
 ## Open source
 
-### Merged
+### Merged and approved
 
 | Project | Pull request | What it fixed |
 | :--- | :--- | :--- |
 | **DeepSpeed** | [#9124](https://github.com/deepspeedai/DeepSpeed/pull/9124)<br/><sub>merged 23 Nov 2026</sub> | `HybridEngineRollout` crashed when generating under `torch.autocast` ([#9102](https://github.com/deepspeedai/DeepSpeed/issues/9102)). I traced the real cause: rotary embeddings promote keys back to fp32 while values stay bf16, so the KV caches rejected the write. The fix casts incoming keys and values to the cache dtype (a no-op when they already match, so graph capture is unchanged) and prefills full-attention models into a DeepSpeed cache that is sized for tensor-parallel KV heads. Fixes Llama, Qwen2/Qwen3, Mixtral, Phi-3 and GPT-NeoX; 30 rollout scenarios without autocast produce identical tokens to master. New unit tests included |
 | | [#9123](https://github.com/deepspeedai/DeepSpeed/pull/9123)<br/><sub>merged 1 Dec 2026</sub> | Three CPU unit tests hard-coded the same port and collided under parallel CI. Each now gets its own port |
 | **TransformerEngine** | [#3900](https://github.com/NVIDIA/TransformerEngine/pull/3900) → [#3935](https://github.com/NVIDIA/TransformerEngine/pull/3935)<br/><sub>merged 2 Dec 2026</sub> | Docs: the installation guide named the wrong environment variable for the CUDA include directory. Maintainers folded it into their batch of community fixes with my authorship kept |
+| **FlashInfer** | [#9748](https://github.com/flashinfer-ai/flashinfer/pull/9748)<br/><sub>approved 4 Dec 2026, awaiting merge</sub> | Opt-in check that `checkpoint_cu_starts` is given in checkpoint units for GDN prefill |
 
 ### Under review
 
-Twenty-two more pull requests are open as of 5 December 2026, one of them already approved by a maintainer. Code fixes ship with tests.
+Twenty-one more pull requests are open as of 5 December 2026. Code fixes ship with tests.
 
 | Project | Pull request | What it does |
 | :--- | :--- | :--- |
@@ -55,7 +55,6 @@ Twenty-two more pull requests are open as of 5 December 2026, one of them alread
 | **Liger-Kernel** | [#1657](https://github.com/linkedin/Liger-Kernel/pull/1657) | `cross_entropy=True` rebound `torch.nn.functional.cross_entropy` process-wide and broke unrelated 3-D and soft-target calls ([#1639](https://github.com/linkedin/Liger-Kernel/issues/1639), confirmed on B300 by another user). Scopes the patch to transformers' `loss_utils` and falls back to PyTorch for unsupported calls |
 | | [#1750](https://github.com/linkedin/Liger-Kernel/pull/1750) | Fused linear cross-entropy left `weight.grad` and `bias.grad` as `None` when the input was frozen (linear probing, frozen backbone) ([#1704](https://github.com/linkedin/Liger-Kernel/issues/1704)). Gates each gradient on its own tensor |
 | | [#1751](https://github.com/linkedin/Liger-Kernel/pull/1751) | PolyNorm crashed in backward with a `(1,)`-shaped bias ([#1709](https://github.com/linkedin/Liger-Kernel/issues/1709)). Returns the bias gradient in the bias's shape |
-| **FlashInfer** | [#9748](https://github.com/flashinfer-ai/flashinfer/pull/9748)<br/><sub>approved 4 Dec 2026</sub> | Opt-in check that `checkpoint_cu_starts` is given in checkpoint units for GDN prefill |
 | **PhysicsNeMo** | [#2353](https://github.com/NVIDIA/physicsnemo/pull/2353) | DiT built its detokenizer for `hidden_size` inputs, so any conditioning embedder with a different output size (`edm`, `zero`, ...) failed on the first forward pass ([#2330](https://github.com/NVIDIA/physicsnemo/issues/2330)) |
 | | [#2355](https://github.com/NVIDIA/physicsnemo/pull/2355) | Lets the Muon optimizer take parameters that stack several matrices, such as per-head latent queries `[H, M, D]`, by orthogonalizing each matrix in one batched Newton-Schulz call ([#2304](https://github.com/NVIDIA/physicsnemo/issues/2304)) |
 | **Ray** | [#68773](https://github.com/ray-project/ray/pull/68773) | After `ray.shutdown()` and a second `ray.init()` under a chaining signal handler, absl's failure handler was reinstalled and a crash signal looped between handlers forever ([#68711](https://github.com/ray-project/ray/issues/68711)) |
