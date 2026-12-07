@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>Merged &amp; approved upstream:</b> DeepSpeed <a href="https://github.com/deepspeedai/DeepSpeed/pull/9124">#9124</a>, <a href="https://github.com/deepspeedai/DeepSpeed/pull/9123">#9123</a>&nbsp;·&nbsp;TransformerEngine <a href="https://github.com/NVIDIA/TransformerEngine/pull/3935">#3935</a>&nbsp;·&nbsp;FlashInfer <a href="https://github.com/flashinfer-ai/flashinfer/pull/9748">#9748</a> (approved)<br/>
+  <b>Merged &amp; approved upstream:</b> DeepSpeed <a href="https://github.com/deepspeedai/DeepSpeed/pull/9124">#9124</a>, <a href="https://github.com/deepspeedai/DeepSpeed/pull/9123">#9123</a>, <a href="https://github.com/deepspeedai/DeepSpeed/pull/9213">#9213</a>&nbsp;·&nbsp;TransformerEngine <a href="https://github.com/NVIDIA/TransformerEngine/pull/3935">#3935</a>&nbsp;·&nbsp;FlashInfer <a href="https://github.com/flashinfer-ai/flashinfer/pull/9748">#9748</a> (approved)<br/>
   <b>Under review:</b> vLLM, Triton, Megatron-LM, TransformerEngine, DeepSpeed, Liger-Kernel, PhysicsNeMo, Ray, torchao, NVRx
 </p>
 
@@ -31,12 +31,13 @@
 | :--- | :--- | :--- |
 | **DeepSpeed** | [#9124](https://github.com/deepspeedai/DeepSpeed/pull/9124)<br/><sub>merged 23 Nov 2026</sub> | `HybridEngineRollout` crashed when generating under `torch.autocast` ([#9102](https://github.com/deepspeedai/DeepSpeed/issues/9102)). I traced the real cause: rotary embeddings promote keys back to fp32 while values stay bf16, so the KV caches rejected the write. The fix casts incoming keys and values to the cache dtype (a no-op when they already match, so graph capture is unchanged) and prefills full-attention models into a DeepSpeed cache that is sized for tensor-parallel KV heads. Fixes Llama, Qwen2/Qwen3, Mixtral, Phi-3 and GPT-NeoX; 30 rollout scenarios without autocast produce identical tokens to master. New unit tests included |
 | | [#9123](https://github.com/deepspeedai/DeepSpeed/pull/9123)<br/><sub>merged 1 Dec 2026</sub> | Three CPU unit tests hard-coded the same port and collided under parallel CI. Each now gets its own port |
+| | [#9213](https://github.com/deepspeedai/DeepSpeed/pull/9213)<br/><sub>merged 7 Dec 2026</sub> | With transformers `main`, the kernels-hub decorator wraps `apply_rotary_pos_emb` in a module, so DeepSpeed's fused-RoPE installer stopped recognizing it and patched nothing; this broke the nightly torch-latest run ([#9209](https://github.com/deepspeedai/DeepSpeed/issues/9209)). Unwraps the decorated function before matching |
 | **TransformerEngine** | [#3900](https://github.com/NVIDIA/TransformerEngine/pull/3900) → [#3935](https://github.com/NVIDIA/TransformerEngine/pull/3935)<br/><sub>merged 2 Dec 2026</sub> | Docs: the installation guide named the wrong environment variable for the CUDA include directory. Maintainers folded it into their batch of community fixes with my authorship kept |
 | **FlashInfer** | [#9748](https://github.com/flashinfer-ai/flashinfer/pull/9748)<br/><sub>approved 4 Dec 2026, awaiting merge</sub> | Opt-in check that `checkpoint_cu_starts` is given in checkpoint units for GDN prefill |
 
 ### Under review
 
-Twenty-one more pull requests are open as of 5 December 2026. Code fixes ship with tests.
+Twenty more pull requests are open as of 7 December 2026. Code fixes ship with tests.
 
 | Project | Pull request | What it does |
 | :--- | :--- | :--- |
@@ -49,8 +50,7 @@ Twenty-one more pull requests are open as of 5 December 2026. Code fixes ship wi
 | **TransformerEngine** | [#3977](https://github.com/NVIDIA/TransformerEngine/pull/3977) | Grouped NVFP4 Hadamard-transform cast fusion computed member offsets in 32 bits; past 2^31 elements, rows were quantized with the wrong tensor's amax ([#3971](https://github.com/NVIDIA/TransformerEngine/issues/3971)). Computes the offsets in 64 bits |
 | | [#4035](https://github.com/NVIDIA/TransformerEngine/pull/4035) | Builds with clang as the CUDA 13 host compiler failed because `CUtensorMap` locals were aligned to 64 bytes instead of the 128 the type requires ([#2384](https://github.com/NVIDIA/TransformerEngine/issues/2384)). Aligns them to 128 |
 | | [#4032](https://github.com/NVIDIA/TransformerEngine/pull/4032) | The NVFP4 2D partial cast accepted an odd width or start offset, then wrote the wrong byte or nibble and could race on bytes shared across tiles ([#4003](https://github.com/NVIDIA/TransformerEngine/issues/4003)). Rejects them up front on the host |
-| **DeepSpeed** | [#9213](https://github.com/deepspeedai/DeepSpeed/pull/9213) | With transformers `main`, the kernels-hub decorator wraps `apply_rotary_pos_emb` in a module, so DeepSpeed's fused-RoPE installer stopped recognizing it and patched nothing; this broke the nightly torch-latest run ([#9209](https://github.com/deepspeedai/DeepSpeed/issues/9209)). Unwraps the decorated function before matching |
-| | [#9214](https://github.com/deepspeedai/DeepSpeed/pull/9214) | The ZeRO-2 CPU-offload grad-accumulation test never reached an accumulation boundary and only checked that a norm changed, so it passed on wrong gradients. Now compares each boundary against the exact window sum (part of [#8957](https://github.com/deepspeedai/DeepSpeed/issues/8957)) |
+| **DeepSpeed** | [#9214](https://github.com/deepspeedai/DeepSpeed/pull/9214) | The ZeRO-2 CPU-offload grad-accumulation test never reached an accumulation boundary and only checked that a norm changed, so it passed on wrong gradients. Now compares each boundary against the exact window sum (part of [#8957](https://github.com/deepspeedai/DeepSpeed/issues/8957)) |
 | | [#9122](https://github.com/deepspeedai/DeepSpeed/pull/9122) | Warns when `save_checkpoint` writes into a tag that already has files |
 | **Liger-Kernel** | [#1657](https://github.com/linkedin/Liger-Kernel/pull/1657) | `cross_entropy=True` rebound `torch.nn.functional.cross_entropy` process-wide and broke unrelated 3-D and soft-target calls ([#1639](https://github.com/linkedin/Liger-Kernel/issues/1639), confirmed on B300 by another user). Scopes the patch to transformers' `loss_utils` and falls back to PyTorch for unsupported calls |
 | | [#1750](https://github.com/linkedin/Liger-Kernel/pull/1750) | Fused linear cross-entropy left `weight.grad` and `bias.grad` as `None` when the input was frozen (linear probing, frozen backbone) ([#1704](https://github.com/linkedin/Liger-Kernel/issues/1704)). Gates each gradient on its own tensor |
