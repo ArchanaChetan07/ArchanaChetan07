@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <b>Merged &amp; approved upstream:</b> DeepSpeed <a href="https://github.com/deepspeedai/DeepSpeed/pull/9124">#9124</a>, <a href="https://github.com/deepspeedai/DeepSpeed/pull/9123">#9123</a>, <a href="https://github.com/deepspeedai/DeepSpeed/pull/9213">#9213</a>&nbsp;·&nbsp;TransformerEngine <a href="https://github.com/NVIDIA/TransformerEngine/pull/3935">#3935</a>&nbsp;·&nbsp;FlashInfer <a href="https://github.com/flashinfer-ai/flashinfer/pull/9748">#9748</a> (approved)<br/>
+  <b>Merged (4):</b> DeepSpeed <a href="https://github.com/deepspeedai/DeepSpeed/pull/9124">#9124</a>, <a href="https://github.com/deepspeedai/DeepSpeed/pull/9123">#9123</a>, <a href="https://github.com/deepspeedai/DeepSpeed/pull/9213">#9213</a>&nbsp;·&nbsp;TransformerEngine docs fix <a href="https://github.com/NVIDIA/TransformerEngine/pull/3900">#3900</a> (folded into the maintainers' <a href="https://github.com/NVIDIA/TransformerEngine/pull/3935">#3935</a>)<br/>
+  <b>Approved, awaiting merge (2):</b> FlashInfer <a href="https://github.com/flashinfer-ai/flashinfer/pull/9748">#9748</a>&nbsp;·&nbsp;TransformerEngine <a href="https://github.com/NVIDIA/TransformerEngine/pull/4032">#4032</a><br/>
   <b>Under review:</b> vLLM, Triton, Megatron-LM, TransformerEngine, Liger-Kernel, PhysicsNeMo, Ray, NVRx
 </p>
 
@@ -34,10 +35,11 @@
 | | [#9213](https://github.com/deepspeedai/DeepSpeed/pull/9213)<br/><sub>merged 7 Dec 2026</sub> | With transformers `main`, the kernels-hub decorator wraps `apply_rotary_pos_emb` in a module, so DeepSpeed's fused-RoPE installer stopped recognizing it and patched nothing; this broke the nightly torch-latest run ([#9209](https://github.com/deepspeedai/DeepSpeed/issues/9209)). Unwraps the decorated function before matching |
 | **TransformerEngine** | [#3900](https://github.com/NVIDIA/TransformerEngine/pull/3900) → [#3935](https://github.com/NVIDIA/TransformerEngine/pull/3935)<br/><sub>merged 2 Dec 2026</sub> | Docs: the installation guide named the wrong environment variable for the CUDA include directory. Maintainers folded it into their batch of community fixes with my authorship kept |
 | **FlashInfer** | [#9748](https://github.com/flashinfer-ai/flashinfer/pull/9748)<br/><sub>approved 4 Dec 2026, awaiting merge</sub> | Opt-in check that `checkpoint_cu_starts` is given in checkpoint units for GDN prefill |
+| **TransformerEngine** | [#4032](https://github.com/NVIDIA/TransformerEngine/pull/4032)<br/><sub>approved 12 Dec 2026, awaiting merge</sub> | The NVFP4 2D partial cast accepted an odd width or start offset, then wrote the wrong byte or nibble and could race on bytes shared across tiles ([#4003](https://github.com/NVIDIA/TransformerEngine/issues/4003)). Rejects them up front on the host |
 
 ### Under review
 
-Twenty more pull requests are open as of 7 December 2026; these are the thirteen with the most impact. Code fixes ship with tests.
+Twenty-two more pull requests are open as of 12 December 2026, plus four drafts; these are the twelve with the most impact. Code fixes ship with tests.
 
 | Project | Pull request | What it does |
 | :--- | :--- | :--- |
@@ -47,7 +49,6 @@ Twenty more pull requests are open as of 7 December 2026; these are the thirteen
 | **Megatron-LM** | [#9950](https://github.com/NVIDIA/Megatron-LM/pull/9950) | On the native `torch.optim` fallback, `DistributedOptimizer.load_state_dict()` gave every parameter the same step tensor, so after a checkpoint load the step advanced once per parameter per optimizer step and Adam's bias correction was silently wrong for the rest of the run. Clones the step per parameter |
 | **TransformerEngine** | [#3977](https://github.com/NVIDIA/TransformerEngine/pull/3977) | Grouped NVFP4 Hadamard-transform cast fusion computed member offsets in 32 bits; past 2^31 elements, rows were quantized with the wrong tensor's amax ([#3971](https://github.com/NVIDIA/TransformerEngine/issues/3971)). Computes the offsets in 64 bits |
 | | [#4035](https://github.com/NVIDIA/TransformerEngine/pull/4035) | Builds with clang as the CUDA 13 host compiler failed because `CUtensorMap` locals were aligned to 64 bytes instead of the 128 the type requires ([#2384](https://github.com/NVIDIA/TransformerEngine/issues/2384)). Aligns them to 128 |
-| | [#4032](https://github.com/NVIDIA/TransformerEngine/pull/4032) | The NVFP4 2D partial cast accepted an odd width or start offset, then wrote the wrong byte or nibble and could race on bytes shared across tiles ([#4003](https://github.com/NVIDIA/TransformerEngine/issues/4003)). Rejects them up front on the host |
 | **Liger-Kernel** | [#1657](https://github.com/linkedin/Liger-Kernel/pull/1657) | `cross_entropy=True` rebound `torch.nn.functional.cross_entropy` process-wide and broke unrelated 3-D and soft-target calls ([#1639](https://github.com/linkedin/Liger-Kernel/issues/1639), confirmed on B300 by another user). Scopes the patch to transformers' `loss_utils` and falls back to PyTorch for unsupported calls |
 | | [#1750](https://github.com/linkedin/Liger-Kernel/pull/1750) | Fused linear cross-entropy left `weight.grad` and `bias.grad` as `None` when the input was frozen (linear probing, frozen backbone) ([#1704](https://github.com/linkedin/Liger-Kernel/issues/1704)). Gates each gradient on its own tensor |
 | **PhysicsNeMo** | [#2353](https://github.com/NVIDIA/physicsnemo/pull/2353) | DiT built its detokenizer for `hidden_size` inputs, so any conditioning embedder with a different output size (`edm`, `zero`, ...) failed on the first forward pass ([#2330](https://github.com/NVIDIA/physicsnemo/issues/2330)) |
@@ -61,10 +62,11 @@ Twenty more pull requests are open as of 7 December 2026; these are the thirteen
 
 ---
 
-## LLM training reliability
+## LLM training reliability: why large runs fail, hang and spike
 
 | Project | Question | Result |
 | :--- | :--- | :--- |
+| **[RunGuard](https://github.com/ArchanaChetan07/runguard)**<br/><sub>PyTorch · DeepSpeed · NCCL</sub> | Can a training loop tell a recoverable spike from divergence or optimizer-state corruption, and roll back safely? | Every step returns continue / watch / rollback / restart / stop with its evidence, written to a hash-chained audit log that `runguard replay` re-checks. A run crashed and restored in a new process ends bitwise identical to an uninterrupted one. 2 alarms in 342,000 clean monitored steps; dead, hung and corrupted ranks recovered over NCCL on 2 GPUs. Not yet tested: multi-node or more than 2 NCCL ranks; every-step checking costs +32–131% on Blackwell (every 10 steps: ≤3%) |
 | **[LLM Training Reliability](https://github.com/ArchanaChetan07/LLM-Training-Reliability-Failure-Analysis-Checkpoint-Optimization)**<br/><sub>survival analysis · PyTorch DDP</sub> | How often do large training runs fail, and how often should they checkpoint? | OPT-175B logbook: 50 unplanned interruptions in 56 days on 992 GPUs. Per-job hazards are Weibull with shape about 0.5–0.6, so a per-GPU-hour MTBF is the wrong planning unit. A tuned Daly schedule beats OPT's 80-minute schedule by 0.97 points of goodput at a 10 s checkpoint cost and 2.9 points at 10 min, with bootstrap CIs |
 | **[spikewatch](https://github.com/ArchanaChetan07/LLM-Training-Loss-Spike-Detection)**<br/><sub>e-processes · conformal p-values</sub> | Can a loss-spike alarm guarantee its false-alarm rate? | On 1.7M steps of AI2 OLMo telemetry: 54 of 71 held-out spikes caught at a 4.7% pooled false-alarm rate, where the common 7σ rule hits 74–97%. The pre-registered target was **not met** (one series at 5.6%, 13% flagged before onset), and the repo says so |
 | **[Scaling laws with honest uncertainty](https://github.com/ArchanaChetan07/LLM-Scaling-Laws-Compute-Optimal-Uncertainty)**<br/><sub>bootstrap · multiverse analysis</sub> | How many tokens per parameter is compute-optimal, and how sure can we be? | 23 for Pythia (95% CI 6–94), 21 for Chinchilla (15–28). The usual i.i.d. checkpoint bootstrap covers the true value only 64% of the time; resampling whole model sizes covers it 94% |
